@@ -1,0 +1,123 @@
+/* SPDX-License-Identifier: GPL-2.0-only
+ * Copyright (c) 2021 Avery Black
+ * Ported to macOS from linux kernel, original source at
+ * https://github.com/torvalds/linux/blob/master/drivers/input/rmi4/rmi_2d_sensor.c
+ *
+ * Copyright (c) 2011-2016 Synaptics Incorporated
+ * Copyright (c) 2011 Unixphere
+ */
+
+#ifndef RMITrackpadFunction_hpp
+#define RMITrackpadFunction_hpp
+
+#include "RMIFunction.hpp"
+#include <IOKit/IOService.h>
+#include <LinuxCompat.h>
+#include <RMIConfiguration.hpp>
+#include "VoodooInputMultitouch/VoodooInputMessages.h"
+
+#define MAX_FINGERS 10
+
+enum rmi_2d_sensor_object_type {
+    RMI_2D_OBJECT_NONE,
+    RMI_2D_OBJECT_FINGER,
+    RMI_2D_OBJECT_STYLUS,
+    RMI_2D_OBJECT_PALM,
+    RMI_2D_OBJECT_UNCLASSIFIED,
+    RMI_2D_OBJECT_INACCURATE
+};
+
+enum finger_state {
+    RMI_FINGER_INVALID = 0,     // Invalid finger
+    RMI_FINGER_LIFTED,          // Finger is not on trackpad currently (starting state)
+    RMI_FINGER_STARTED_IN_ZONE, // Finger put down in palm rejection zone
+    RMI_FINGER_VALID,           // Valid finger to be sent to macOS
+    RMI_FINGER_FORCE_TOUCH,     // Force touch
+};
+
+struct Rmi2DSensorData {
+    UInt16 sizeX;
+    UInt16 sizeY;
+    UInt16 maxX;
+    UInt16 maxY;
+};
+
+struct rmi_2d_sensor_abs_object {
+    enum rmi_2d_sensor_object_type type;
+    UInt16 x;
+    UInt16 y;
+    UInt8 z;
+    UInt8 wx;
+    UInt8 wy;
+};
+
+struct RMI2DSensorReport {
+    rmi_2d_sensor_abs_object objs[10];
+    size_t fingers;
+    AbsoluteTime timestamp;
+};
+
+struct RMI2DSensorZone {
+    UInt16 x_min;
+    UInt16 y_min;
+    UInt16 x_max;
+    UInt16 y_max;
+};
+
+/**
+ * @axis_align - controls parameters that are useful in system prototyping
+ * and bring up.
+ * @max_x - The maximum X coordinate that will be reported by this sensor.
+ * @max_y - The maximum Y coordinate that will be reported by this sensor.
+ * @nbr_fingers - How many fingers can this sensor report?
+ * position when two fingers are on the device.  When this is true, we
+ * assume we have one of those sensors and report events appropriately..
+ */
+class RMITrackpadFunction : public RMIFunction {
+    OSDeclareDefaultStructors(RMITrackpadFunction)
+public:
+    bool start(IOService *provider) override;
+    IOReturn message(UInt32 type, IOService *provider, void *argument = 0) override;
+    
+    const Rmi2DSensorData &getData() const;
+    
+protected:
+    UInt8 nbr_fingers;
+    
+    void handleReport(RMI2DSensorReport *report);
+    bool shouldDiscardReport(AbsoluteTime timestamp);
+    void setData(const Rmi2DSensorData &data);
+private:
+    VoodooInputEvent inputEvent {};
+    RMI2DSensorZone rejectZones[3];
+    Rmi2DSensorData data;
+    
+    // 多留一个槽给 kMT2FingerTypePalm（= kMT2FingerTypeCount），避免 freeFingerTypes[Palm] 越界写
+    bool freeFingerTypes[kMT2FingerTypeCount + 1];
+    finger_state fingerState[MAX_FINGERS];
+    // 仅因打字时间窗被锁成 INVALID 的触点标记：窗口过期后可凭移动解冻
+    bool typingInvalid[MAX_FINGERS] {};
+    bool clickpadState {false};
+    bool trackpadEnable {true};
+    
+    uint64_t lastKeyboardTS {0};
+
+    MT2FingerType getFingerType();
+    size_t checkInZone(VoodooInputTransducer &obj);
+    void setThumbFingerType(size_t fingers, RMI2DSensorReport *report);
+    void invalidateFingers();
+    bool isForceTouch(UInt8 pressure);
+    bool isForceTouchRelease(UInt8 pressure);
+    bool confirmForceTouch(size_t index, UInt8 z);
+    // z 诊断日志的节流时间戳
+    AbsoluteTime lastZLogTS {0};
+    // 每个手指已输出的满压帧计数（边沿触发用）
+    uint16_t forceTouchFrames[MAX_FINGERS] {};
+    // 连续帧确认：当前已累计的连续超阈值帧数，以及该段计数的起始帧号
+    uint16_t forceTouchConfirmCount[MAX_FINGERS] {};
+    uint64_t forceTouchConfirmFirstSeq[MAX_FINGERS] {};
+    // 全局帧计数，用来判断确认计数是否跨越过长的时间窗口
+    uint64_t reportSeq {0};
+};
+
+#endif /* RMITrackpadFunction_hpp */

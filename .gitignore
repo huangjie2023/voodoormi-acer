@@ -1,0 +1,12 @@
+**/.DS_STORE
+**/xcuserdata/
+
+# Build output
+build
+DerivedData
+**/*.kext
+
+# SDK/Dependencies
+MacKernelSDK/
+VoodooInput/
+
