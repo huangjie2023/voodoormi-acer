@@ -12,7 +12,7 @@ env:
 
 jobs:
   build:
-    name: Build
+    name: Build VoodooRMI NoLog
     runs-on: macos-latest
     env:
       JOB_TYPE: BUILD
@@ -29,6 +29,9 @@ jobs:
     - name: CI Bootstrap
       run: |
         src=$(/usr/bin/curl -Lfs https://raw.githubusercontent.com/acidanthera/ocbuild/master/ci-bootstrap.sh) && eval "$src" || exit 1
+
+    - name: Strip all IOLog calls
+      run: python3 strip_logs.py "VoodooRMI"
 
     - name: Get Commit SHA
       id: vars
@@ -49,14 +52,6 @@ jobs:
       working-directory: ${{ github.workspace }}/build/Build/Products/Debug/
       run: |
         ls -l
-
-    - uses: svenstaro/upload-release-action@v2
-      if: github.event_name == 'release'
-      with:
-        repo_token: ${{ secrets.GITHUB_TOKEN }}
-        file: build/Build/Products/*/*.zip
-        tag: ${{ github.ref }}
-        file_glob: true
 
     - uses: actions/upload-artifact@v4
       with:
