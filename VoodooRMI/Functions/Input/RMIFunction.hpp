@@ -72,6 +72,9 @@ protected:
             vi->message(msg, bus, packet);
         }
     }
+    inline void submitTrackpadInput(VoodooInputEvent *event) {
+        bus->submitTrackpadInput(event);
+    }
     inline const RmiGpioData &getGPIOData() const { return bus->getGPIOData(); }
     inline const RmiConfiguration &getConfiguration() const { return bus->getConfiguration(); }
     inline IOReturn readByte(UInt16 addr, UInt8 *buf) const { return bus->read(addr, buf); }
