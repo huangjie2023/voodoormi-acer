@@ -375,15 +375,22 @@ void RMIBus::submitTrackpadInput(VoodooInputEvent *event) {
         return;
 
     IOLockLock(aggLock);
+    bool wasPresent = tpPresent;
     tpPresent = (acerCountActive(event) > 0) || event->transducers[0].isPhysicalButtonDown;
-    if (tpPresent) {
-        // Trackpad takes priority. Leave touchscreen mode cleanly before
-        // sending the trackpad report so no stale MT2 contact survives.
-        if (screenMode) {
-            VoodooInputEvent clear = acerMakeClearEvent(tsEvent);
-            voodooInputInstance->message(kIOMessageVoodooInputMessage, this, &clear);
-            screenMode = false;
-        }
+
+    // Trackpad takes priority. Leave touchscreen mode cleanly before
+    // sending the trackpad report so no stale MT2 contact survives.
+    if (screenMode && tpPresent) {
+        VoodooInputEvent clear = acerMakeClearEvent(tsEvent);
+        voodooInputInstance->message(kIOMessageVoodooInputMessage, this, &clear);
+        screenMode = false;
+    }
+
+    // Never drop trackpad release frames: VoodooInputSimulatorDevice relies on
+    // an !input_active report to clear MT2 Button/touch_active and emit the
+    // lift-off tail sequence. Only suppress idle empty frames while the
+    // touchscreen owns the single MT2 device.
+    if (tpPresent || wasPresent || !screenMode) {
         voodooInputInstance->message(kIOMessageVoodooInputMessage, this, event);
     }
     IOLockUnlock(aggLock);
