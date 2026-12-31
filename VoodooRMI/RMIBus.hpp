@@ -8,11 +8,18 @@
 #define RMIBus_h
 
 #include <IOKit/IOLib.h>
+#include <IOKit/IOLocks.h>
 #include <IOKit/IOService.h>
 #include <IOKit/IOCommandGate.h>
 #include <Availability.h>
 #include "RMITransport.hpp"
 #include "RMIConfiguration.hpp"
+#include "VoodooInputMessages.h"
+
+// Cross-kext message from VoodooI2CNativeEngine (USB touchscreen) into the
+// single RMIBus-owned VoodooInput instance. Payload is VoodooInputEvent and is
+// consumed synchronously inside message().
+#define kIOMessageAcerTouchscreenInput iokit_vendor_specific_msg(0xAC01)
 
 #ifndef __ACIDANTHERA_MAC_SDK
 #error "This kext SDK is unsupported. Download from https://github.com/acidanthera/MacKernelSDK"
@@ -70,10 +77,22 @@ public:
     }
     
     void notify(UInt32 type, void *argument = 0);
+
+    // Called by RMITrackpadFunction instead of sending directly to VoodooInput,
+    // so both touchpad and touchscreen reports go through one arbiter.
+    void submitTrackpadInput(VoodooInputEvent *event);
 private:
     IOWorkLoop *workLoop {nullptr};
     IOCommandGate *commandGate {nullptr};
+    IOLock *aggLock {nullptr};
     IOService *voodooInputInstance {nullptr};
+
+    VoodooInputEvent tsEvent {};
+    bool tsPresent {false};
+    bool tpPresent {false};
+    bool screenMode {false};
+    void handleTouchscreenInput(VoodooInputEvent *event);
+    void flushAggregatedInput(AbsoluteTime timestamp);
     OSSet *functions {nullptr};
     
     void publishVoodooInputProperties();
