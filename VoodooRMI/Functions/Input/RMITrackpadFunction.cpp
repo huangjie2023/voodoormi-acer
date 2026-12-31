@@ -412,7 +412,7 @@ void RMITrackpadFunction::handleReport(RMI2DSensorReport *report)
     inputEvent.contact_count = maxIdx;
     inputEvent.timestamp = report->timestamp;
     
-    sendVoodooInputPacket(kIOMessageVoodooInputMessage, &inputEvent);
+    submitTrackpadInput(&inputEvent);
     for (int i = 0; i < VOODOO_INPUT_MAX_TRANSDUCERS; i++) {
         inputEvent.transducers[i].isTransducerActive = false;
     }
