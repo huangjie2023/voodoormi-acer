@@ -92,7 +92,7 @@ private:
     bool tpPresent {false};
     bool screenMode {false};
     void handleTouchscreenInput(VoodooInputEvent *event);
-    void flushAggregatedInput(AbsoluteTime timestamp);
+    void flushAggregatedInput();
     OSSet *functions {nullptr};
     
     void publishVoodooInputProperties();
