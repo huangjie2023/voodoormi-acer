@@ -49,8 +49,9 @@ bool RMIBus::start(IOService *provider) {
     
     workLoop = IOWorkLoop::workLoop();
     commandGate = IOCommandGate::commandGate(this);
+    aggLock = IOLockAlloc();
     
-    if (workLoop == nullptr || commandGate == nullptr ||
+    if (workLoop == nullptr || commandGate == nullptr || aggLock == nullptr ||
         workLoop->addEventSource(commandGate) != kIOReturnSuccess) {
         IOLogError("%s Failed to add commandGate", getName());
         return false;
@@ -152,6 +153,9 @@ IOReturn RMIBus::message(UInt32 type, IOService *provider, void *argument) {
         case kIOMessageRMI4Resume:
             IOLogInfo("Wakeup");
             return rmiEnableSensor();
+        case kIOMessageAcerTouchscreenInput:
+            handleTouchscreenInput(static_cast<VoodooInputEvent *>(argument));
+            return kIOReturnSuccess;
         default:
             return super::message(type, provider);
     }
@@ -180,7 +184,13 @@ void RMIBus::stop(IOService *provider) {
 }
 
 void RMIBus::free() {
-    workLoop->removeEventSource(commandGate);
+    if (aggLock) {
+        IOLockFree(aggLock);
+        aggLock = nullptr;
+    }
+    if (workLoop && commandGate) {
+        workLoop->removeEventSource(commandGate);
+    }
     OSSafeReleaseNULL(commandGate);
     OSSafeReleaseNULL(workLoop);
     OSSafeReleaseNULL(functions);
@@ -325,5 +335,71 @@ bool RMIBus::handleIsOpen(const IOService *forClient) const {
         return voodooInputInstance != nullptr;
     } else {
         return voodooInputInstance == forClient;
+    }
+}
+
+// MARK: Single VoodooInput aggregation (trackpad + USB touchscreen)
+
+static UInt8 acerCountActive(const VoodooInputEvent *event) {
+    UInt8 active = 0;
+    for (UInt32 i = 0; i < event->contact_count && i < VOODOO_INPUT_MAX_TRANSDUCERS; i++) {
+        if (event->transducers[i].isTransducerActive)
+            active++;
+    }
+    return active;
+}
+
+static VoodooInputEvent acerMakeClearEvent(const VoodooInputEvent &src) {
+    VoodooInputEvent clear = src;
+    clear.contact_count = 0;
+    for (UInt32 i = 0; i < VOODOO_INPUT_MAX_TRANSDUCERS; i++) {
+        clear.transducers[i].isTransducerActive = false;
+        clear.transducers[i].isPhysicalButtonDown = false;
+    }
+    return clear;
+}
+
+void RMIBus::handleTouchscreenInput(VoodooInputEvent *event) {
+    if (!event || !aggLock || !voodooInputInstance)
+        return;
+
+    IOLockLock(aggLock);
+    tsEvent = *event;
+    tsPresent = (acerCountActive(&tsEvent) > 0);
+    flushAggregatedInput(tsEvent.timestamp);
+    IOLockUnlock(aggLock);
+}
+
+void RMIBus::submitTrackpadInput(VoodooInputEvent *event) {
+    if (!event || !aggLock || !voodooInputInstance)
+        return;
+
+    IOLockLock(aggLock);
+    tpPresent = (acerCountActive(event) > 0) || event->transducers[0].isPhysicalButtonDown;
+    if (tpPresent) {
+        // Trackpad takes priority. Leave touchscreen mode cleanly before
+        // sending the trackpad report so no stale MT2 contact survives.
+        if (screenMode) {
+            VoodooInputEvent clear = acerMakeClearEvent(tsEvent);
+            voodooInputInstance->message(kIOMessageVoodooInputMessage, this, &clear);
+            screenMode = false;
+        }
+        voodooInputInstance->message(kIOMessageVoodooInputMessage, this, event);
+    }
+    IOLockUnlock(aggLock);
+}
+
+void RMIBus::flushAggregatedInput(AbsoluteTime timestamp) {
+    // Caller must hold aggLock.
+    if (!voodooInputInstance)
+        return;
+
+    if (tsPresent && !tpPresent) {
+        screenMode = true;
+        voodooInputInstance->message(kIOMessageVoodooInputMessage, this, &tsEvent);
+    } else if (!tsPresent && screenMode) {
+        screenMode = false;
+        VoodooInputEvent clear = acerMakeClearEvent(tsEvent);
+        voodooInputInstance->message(kIOMessageVoodooInputMessage, this, &clear);
     }
 }
