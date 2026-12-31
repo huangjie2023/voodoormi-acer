@@ -366,7 +366,7 @@ void RMIBus::handleTouchscreenInput(VoodooInputEvent *event) {
     IOLockLock(aggLock);
     tsEvent = *event;
     tsPresent = (acerCountActive(&tsEvent) > 0);
-    flushAggregatedInput(tsEvent.timestamp);
+    flushAggregatedInput();
     IOLockUnlock(aggLock);
 }
 
@@ -396,7 +396,7 @@ void RMIBus::submitTrackpadInput(VoodooInputEvent *event) {
     IOLockUnlock(aggLock);
 }
 
-void RMIBus::flushAggregatedInput(AbsoluteTime timestamp) {
+void RMIBus::flushAggregatedInput() {
     // Caller must hold aggLock.
     if (!voodooInputInstance)
         return;
